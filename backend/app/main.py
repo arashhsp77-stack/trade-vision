@@ -60,6 +60,16 @@ def require_admin(authorization: str | None = Header(default=None)):
     return True
 
 
+def require_sync_token(x_sync_token: str | None = Header(default=None)):
+    expected = os.getenv("TOOBIT_SYNC_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Scheduled sync token is not configured.")
+    supplied = x_sync_token or ""
+    if not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid scheduled sync token.")
+    return True
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "trade-vision-api"}
@@ -113,13 +123,22 @@ def close_trade(trade_id: str, payload: TradeClose, db: Session = Depends(get_db
     return trade
 
 
-@app.post("/api/admin/toobit/sync", dependencies=[Depends(require_admin)])
-def sync_toobit(db: Session = Depends(get_db)):
+def _run_toobit_sync(db: Session):
     try:
         return sync_toobit_futures(db)
     except ToobitAPIError as exc:
         db.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/admin/toobit/sync", dependencies=[Depends(require_admin)])
+def sync_toobit(db: Session = Depends(get_db)):
+    return _run_toobit_sync(db)
+
+
+@app.post("/api/internal/toobit/sync", dependencies=[Depends(require_sync_token)])
+def scheduled_toobit_sync(db: Session = Depends(get_db)):
+    return _run_toobit_sync(db)
 
 
 def _trades_since_activation(db: Session):
