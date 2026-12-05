@@ -2,6 +2,7 @@ name = "trade-vision-toobit-sync"
 main = "src/index.ts"
 compatibility_date = "2026-12-05"
 workers_dev = true
+keep_vars = true
 
 [vars]
 BACKEND_URL = "https://trade-vision-api-iqdx.onrender.com"
@@ -11,3 +12,6 @@ crons = ["*/1 * * * *"]
 
 [triggers]
 crons = ["*/1 * * * *"]
+
+[secrets]
+required = ["BACKEND_SYNC_TOKEN"]
