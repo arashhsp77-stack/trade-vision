@@ -20,5 +20,7 @@ services:
         sync: false
       - key: TOOBIT_API_SECRET
         sync: false
+      - key: TOOBIT_SYNC_TOKEN
+        sync: false
       - key: CORS_ORIGINS
         value: https://trade-vision-frontend.arashhsp77.workers.dev
