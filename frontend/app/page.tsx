@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Trade = {
   id: string;
@@ -29,6 +29,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState("Not connected");
+  const syncingRef = useRef(false);
   const [form, setForm] = useState({
     symbol: "BTC-SWAP-USDT",
     side: "LONG",
@@ -45,7 +46,6 @@ export default function Home() {
 
   const openCount = useMemo(() => trades.filter((trade) => trade.status === "OPEN").length, [trades]);
   const closed = useMemo(() => trades.filter((trade) => trade.status === "CLOSED"), [trades]);
-  const net = useMemo(() => closed.reduce((sum, trade) => sum + Number(trade.net_pnl || 0), 0), [closed]);
   const liveUnrealized = useMemo(
     () => trades.filter((trade) => trade.status === "OPEN").reduce((sum, trade) => sum + Number(trade.unrealized_pnl || 0), 0),
     [trades],
@@ -63,7 +63,8 @@ export default function Home() {
   }, [token]);
 
   const syncToobit = useCallback(async () => {
-    if (!token) return;
+    if (!token || syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     try {
       const response = await fetch(API + "/api/admin/toobit/sync", {
@@ -83,6 +84,7 @@ export default function Home() {
       setSyncStatus("Sync needs attention");
       setMessage(error instanceof Error ? error.message : "Toobit connection error");
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   }, [token, loadTrades]);
