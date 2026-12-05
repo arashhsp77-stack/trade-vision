@@ -9,7 +9,7 @@ from sqlalchemy import desc, inspect, text
 from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db
-from .models import Trade
+from .models import Trade, ToobitSyncState
 from .schemas import TradeCreate, TradeClose, TradeOut
 from .toobit import ToobitAPIError, sync_toobit_futures
 
@@ -122,15 +122,24 @@ def sync_toobit(db: Session = Depends(get_db)):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+def _trades_since_activation(db: Session):
+    state = db.get(ToobitSyncState, "toobit-futures")
+    query = db.query(Trade)
+    if state is not None:
+        started_at = datetime.fromtimestamp(state.activated_at_ms / 1000, tz=timezone.utc)
+        query = query.filter(Trade.created_at >= started_at)
+    return query
+
+
 @app.get("/api/admin/trades", response_model=list[TradeOut], dependencies=[Depends(require_admin)])
 def admin_trades(db: Session = Depends(get_db)):
-    return db.query(Trade).order_by(desc(Trade.created_at)).limit(200).all()
+    return _trades_since_activation(db).order_by(desc(Trade.created_at)).limit(200).all()
 
 
 @app.get("/api/public/trades", response_model=list[TradeOut])
 def public_trades(db: Session = Depends(get_db)):
     return (
-        db.query(Trade)
+        _trades_since_activation(db)
         .filter(Trade.visibility.in_(["LIVE", "PUBLIC"]))
         .order_by(desc(Trade.created_at))
         .limit(100)
