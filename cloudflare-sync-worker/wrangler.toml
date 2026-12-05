@@ -5,3 +5,6 @@ workers_dev = true
 
 [vars]
 BACKEND_URL = "https://trade-vision-api-iqdx.onrender.com"
+
+[triggers]
+crons = ["*/1 * * * *"]
