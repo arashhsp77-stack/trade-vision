@@ -63,7 +63,7 @@ export default function Home() {
   }, [token]);
 
   const syncToobit = useCallback(async () => {
-    if (!token || syncing) return;
+    if (!token) return;
     setSyncing(true);
     try {
       const response = await fetch(API + "/api/admin/toobit/sync", {
@@ -85,7 +85,7 @@ export default function Home() {
     } finally {
       setSyncing(false);
     }
-  }, [token, syncing, loadTrades]);
+  }, [token, loadTrades]);
 
   useEffect(() => {
     if (!token) {
@@ -226,7 +226,6 @@ export default function Home() {
             <label>Trade thesis / notes<textarea rows={4} value={form.notes} onChange={(event) => update("notes", event.target.value)} placeholder="Why did you take this trade? What confirms the setup?" /></label>
             <button className="primary" disabled={!token || busy}>{busy ? "Saving..." : "＋ Register trade"}</button>
           </form>
-          {message && <p className="notice">{message}</p>}
         </section>
 
         <section className="panel">
