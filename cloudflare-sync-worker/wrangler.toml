@@ -10,11 +10,5 @@ BACKEND_URL = "https://trade-vision-api-iqdx.onrender.com"
 [triggers]
 crons = ["*/1 * * * *"]
 
-[triggers]
-crons = ["*/1 * * * *"]
-
 [secrets]
 required = ["BACKEND_SYNC_TOKEN"]
-
-[triggers]
-crons = ["*/1 * * * *"]
