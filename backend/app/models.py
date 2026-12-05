@@ -4,8 +4,10 @@ from sqlalchemy import String, DateTime, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
+
 class Trade(Base):
     __tablename__ = "trades"
+
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     public_id: Mapped[str] = mapped_column(String(48), unique=True, index=True)
     exchange: Mapped[str] = mapped_column(String(30), default="TOOBIT")
@@ -21,6 +23,8 @@ class Trade(Base):
     stop_loss: Mapped[float | None] = mapped_column(Numeric(30, 12), nullable=True)
     take_profit: Mapped[float | None] = mapped_column(Numeric(30, 12), nullable=True)
     quantity: Mapped[float] = mapped_column(Numeric(30, 12))
+    mark_price: Mapped[float | None] = mapped_column(Numeric(30, 12), nullable=True)
+    unrealized_pnl: Mapped[float | None] = mapped_column(Numeric(30, 12), nullable=True)
     fees: Mapped[float] = mapped_column(Numeric(30, 12), default=0)
     funding_fee: Mapped[float] = mapped_column(Numeric(30, 12), default=0)
     gross_pnl: Mapped[float | None] = mapped_column(Numeric(30, 12), nullable=True)
