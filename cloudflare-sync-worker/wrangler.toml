@@ -8,3 +8,6 @@ BACKEND_URL = "https://trade-vision-api-iqdx.onrender.com"
 
 [triggers]
 crons = ["*/1 * * * *"]
+
+[triggers]
+crons = ["*/1 * * * *"]
