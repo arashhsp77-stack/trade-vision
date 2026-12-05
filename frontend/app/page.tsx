@@ -95,12 +95,16 @@ export default function Home() {
       setSyncStatus("Not connected");
       return;
     }
-    void syncToobit();
-    const interval = window.setInterval(() => {
-      void syncToobit();
-    }, 30000);
+    setSyncStatus("Cloud sync runs independently every minute");
+    const refresh = () => {
+      void loadTrades().catch((error) => {
+        setMessage(error instanceof Error ? error.message : "Could not refresh records");
+      });
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 30000);
     return () => window.clearInterval(interval);
-  }, [token, syncToobit]);
+  }, [token, loadTrades]);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((old) => ({ ...old, [key]: value }));
@@ -169,7 +173,7 @@ export default function Home() {
         <div>
           <p className="eyebrow">PRIVATE ADMIN WORKSPACE</p>
           <h1>Trading command center</h1>
-          <p className="muted">Automatically sync your Toobit USDT-M Futures positions while this dashboard is open.</p>
+          <p className="muted">Your Toobit USDT-M Futures account syncs in the cloud, even while this dashboard is closed.</p>
         </div>
         <div className="heroMark">TV<span>.</span></div>
       </section>
@@ -261,7 +265,7 @@ export default function Home() {
           )}
           <div className="callout">
             <strong>Automatic sync</strong>
-            <p>Toobit positions are read every 30 seconds while this dashboard is open. Synced records are private by default. No orders are placed or changed by Trade Vision.</p>
+            <p>Cloudflare calls the backend every minute even when this dashboard is closed. This page refreshes saved records every 30 seconds. Synced records are private by default. No orders are placed or changed by Trade Vision.</p>
           </div>
         </section>
       </div>
