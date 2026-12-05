@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, DateTime, Numeric, Text
+from sqlalchemy import String, DateTime, Numeric, Text, BigInteger, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
@@ -33,3 +33,11 @@ class Trade(Base):
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class ToobitSyncState(Base):
+    __tablename__ = "toobit_sync_state"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    activated_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    baseline_open_keys: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
