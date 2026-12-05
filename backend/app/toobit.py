@@ -10,10 +10,11 @@ import requests
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from .models import Trade
+from .models import Trade, ToobitSyncState
 
 BASE_URL = "https://api.toobit.com"
 AUTO_SYNC_NOTE = "Toobit auto-sync:"
+SYNC_STATE_ID = "toobit-futures"
 _exchange_info_cache = {"expires_at": 0.0, "contracts": {}}
 
 
@@ -115,8 +116,19 @@ def _open_public_id(symbol: str, side: str) -> str:
     return f"TOOBIT-OPEN-{digest}"
 
 
-def _apply_history_record(db: Session, item: dict, active_keys: set[tuple[str, str]]) -> tuple[bool, bool]:
+def _apply_history_record(
+    db: Session,
+    item: dict,
+    active_keys: set[tuple[str, str]],
+    activated_at_ms: int,
+) -> tuple[bool, bool]:
     if str(item.get("status", "")).upper() != "CLOSED":
+        return False, False
+
+    # Toobit's history startTime filter uses closeTime. Enforce openTime too,
+    # so a position opened before activation but closed afterwards is excluded.
+    open_time_ms = int(item.get("openTime") or 0)
+    if open_time_ms < activated_at_ms:
         return False, False
 
     history_id = str(item.get("id") or "").strip()
@@ -173,6 +185,7 @@ def _apply_history_record(db: Session, item: dict, active_keys: set[tuple[str, s
     trade.visibility = trade.visibility or "PRIVATE"
     trade.entry_price = _decimal(item.get("openAvgPrice"))
     trade.exit_price = _decimal(item.get("closeAvgPrice"))
+    # The V1 historyPositions response is already expressed in underlying asset units.
     trade.quantity = _decimal(item.get("position"))
     trade.leverage = _decimal(item.get("leverage")) or None
     margin_type = str(item.get("marginType") or "").upper()
@@ -192,30 +205,69 @@ def _apply_history_record(db: Session, item: dict, active_keys: set[tuple[str, s
 
 def sync_toobit_futures(db: Session) -> dict:
     positions = _signed_get("/api/v1/futures/positions")
-    history = _signed_get("/api/v1/futures/historyPositions", [("limit", "1000")])
-    multipliers = _contract_multipliers()
+    if not isinstance(positions, list):
+        raise ToobitAPIError("Toobit returned an unexpected Futures positions format.")
 
-    if not isinstance(positions, list) or not isinstance(history, list):
-        raise ToobitAPIError("Toobit returned an unexpected Futures data format.")
-
-    active_keys: set[tuple[str, str]] = set()
-    open_count = 0
-
+    current_position_items = []
+    current_keys: set[tuple[str, str]] = set()
     for item in positions:
         symbol = str(item.get("symbol") or "").upper()
         side = str(item.get("side") or "").upper()
         contracts = _decimal(item.get("position"))
-        if not symbol or side not in {"LONG", "SHORT"} or contracts <= 0:
+        if symbol and side in {"LONG", "SHORT"} and contracts > 0:
+            current_position_items.append(item)
+            current_keys.add((symbol, side))
+
+    state = db.get(ToobitSyncState, SYNC_STATE_ID)
+    first_sync = state is None
+    if first_sync:
+        # The first successful sync is the forward-only activation boundary.
+        # Any positions already open at this instant are deliberately excluded.
+        state = ToobitSyncState(
+            id=SYNC_STATE_ID,
+            activated_at_ms=int(time.time() * 1000),
+            baseline_open_keys=[f"{symbol}|{side}" for symbol, side in sorted(current_keys)],
+        )
+        db.add(state)
+        db.flush()
+
+    activated_at_ms = int(state.activated_at_ms)
+    baseline_keys = set(state.baseline_open_keys or [])
+    baseline_keys = {
+        key for key in baseline_keys
+        if tuple(key.split("|", 1)) in current_keys
+    }
+    state.baseline_open_keys = sorted(baseline_keys)
+
+    # The history endpoint filters by closeTime; _apply_history_record also
+    # checks openTime so no position opened before activation can be imported.
+    history = _signed_get(
+        "/api/v1/futures/historyPositions",
+        [("startTime", str(activated_at_ms)), ("limit", "1000")],
+    )
+    if not isinstance(history, list):
+        raise ToobitAPIError("Toobit returned an unexpected Futures history format.")
+
+    multipliers = _contract_multipliers()
+    active_keys: set[tuple[str, str]] = set()
+    open_count = 0
+    skipped_pre_activation = len(baseline_keys)
+
+    for item in current_position_items:
+        symbol = str(item.get("symbol") or "").upper()
+        side = str(item.get("side") or "").upper()
+        key = (symbol, side)
+        if f"{symbol}|{side}" in baseline_keys:
             continue
 
         multiplier = multipliers.get(symbol)
         if multiplier is None:
             raise ToobitAPIError(f"Missing linear contract multiplier for {symbol}; position was not imported.")
-        quantity = contracts * multiplier
+        quantity = _decimal(item.get("position")) * multiplier
         if quantity <= 0:
             continue
 
-        active_keys.add((symbol, side))
+        active_keys.add(key)
         public_id = _open_public_id(symbol, side)
         trade = db.query(Trade).filter(Trade.public_id == public_id).first()
         if trade is None:
@@ -252,7 +304,7 @@ def sync_toobit_futures(db: Session) -> dict:
     closed_created = 0
     closed_seen = 0
     for item in history:
-        created, handled = _apply_history_record(db, item, active_keys)
+        created, handled = _apply_history_record(db, item, active_keys, activated_at_ms)
         closed_created += int(created)
         closed_seen += int(handled)
 
@@ -264,5 +316,7 @@ def sync_toobit_futures(db: Session) -> dict:
         "open_positions": open_count,
         "closed_positions_imported": closed_created,
         "closed_positions_seen": closed_seen,
+        "pre_activation_positions_excluded": skipped_pre_activation,
+        "activated_at": datetime.fromtimestamp(activated_at_ms / 1000, tz=timezone.utc).isoformat(),
         "read_only": True,
     }
